@@ -26,4 +26,4 @@ export default async function DashboardLayout({
       </div>
     </div>
   );
-}\n
+}

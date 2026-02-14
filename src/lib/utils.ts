@@ -128,7 +128,7 @@ export function downloadCSV(data: any[], filename: string) {
           : value;
       }).join(',')
     ),
-  ].join('\n');
+  ].join('');
 
   const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');

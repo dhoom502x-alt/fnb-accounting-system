@@ -1,0 +1,389 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// Authentication & Authorization
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  password      String
+  role          UserRole  @default(CASHIER)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  brandAccess   UserBrandAccess[]
+  branchAccess  UserBranchAccess[]
+  sales         Sale[]
+  expenses      Expense[]
+  purchases     Purchase[]
+  closings      DailyClosing[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+  @@map("users")
+}
+
+enum UserRole {
+  OWNER
+  MANAGER
+  CASHIER
+  ACCOUNTANT
+}
+
+model UserBrandAccess {
+  id        String   @id @default(cuid())
+  userId    String
+  brandId   String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brand     Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, brandId])
+  @@map("user_brand_access")
+}
+
+model UserBranchAccess {
+  id        String   @id @default(cuid())
+  userId    String
+  branchId  String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, branchId])
+  @@map("user_branch_access")
+}
+
+// ============================================
+// Organization Structure
+// ============================================
+
+model Brand {
+  id          String    @id @default(cuid())
+  nameAr      String
+  nameEn      String
+  code        String    @unique
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  branches    Branch[]
+  products    Product[]
+  sales       Sale[]
+  expenses    Expense[]
+  purchases   Purchase[]
+  inventory   InventoryItem[]
+  userAccess  UserBrandAccess[]
+
+  @@map("brands")
+}
+
+model Branch {
+  id          String    @id @default(cuid())
+  brandId     String
+  nameAr      String
+  nameEn      String
+  code        String
+  address     String?
+  phone       String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  brand       Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  sales       Sale[]
+  expenses    Expense[]
+  purchases   Purchase[]
+  inventory   InventoryItem[]
+  closings    DailyClosing[]
+  userAccess  UserBranchAccess[]
+
+  @@unique([brandId, code])
+  @@index([brandId])
+  @@map("branches")
+}
+
+// ============================================
+// Products & Inventory
+// ============================================
+
+model Product {
+  id            String    @id @default(cuid())
+  brandId       String
+  sku           String    @unique
+  nameAr        String
+  nameEn        String
+  category      String
+  sellingPrice  Decimal   @db.Decimal(10, 2)
+  costPrice     Decimal   @db.Decimal(10, 2)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  brand         Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  saleItems     SaleItem[]
+
+  @@index([brandId])
+  @@index([category])
+  @@map("products")
+}
+
+model InventoryItem {
+  id            String    @id @default(cuid())
+  brandId       String
+  branchId      String
+  nameAr        String
+  nameEn        String
+  unit          String    // kg, liter, piece, etc.
+  quantity      Decimal   @default(0) @db.Decimal(10, 3)
+  avgCost       Decimal   @default(0) @db.Decimal(10, 2)
+  minQuantity   Decimal?  @db.Decimal(10, 3)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  brand         Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  branch        Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  purchaseItems PurchaseItem[]
+
+  @@index([brandId])
+  @@index([branchId])
+  @@map("inventory_items")
+}
+
+// ============================================
+// Sales
+// ============================================
+
+model Sale {
+  id            String    @id @default(cuid())
+  brandId       String
+  branchId      String
+  userId        String
+  saleDate      DateTime  @db.Date
+  
+  // Payment breakdown
+  cashAmount    Decimal   @default(0) @db.Decimal(10, 2)
+  cardAmount    Decimal   @default(0) @db.Decimal(10, 2)
+  deliveryAmount Decimal  @default(0) @db.Decimal(10, 2)
+  bankAmount    Decimal   @default(0) @db.Decimal(10, 2)
+  totalSales    Decimal   @db.Decimal(10, 2)
+  
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  brand         Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  branch        Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id])
+  items         SaleItem[]
+
+  @@unique([branchId, saleDate])
+  @@index([brandId])
+  @@index([branchId])
+  @@index([saleDate])
+  @@map("sales")
+}
+
+model SaleItem {
+  id            String    @id @default(cuid())
+  saleId        String
+  productId     String
+  quantity      Int
+  unitPrice     Decimal   @db.Decimal(10, 2)
+  total         Decimal   @db.Decimal(10, 2)
+
+  // Relations
+  sale          Sale      @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product       Product   @relation(fields: [productId], references: [id])
+
+  @@index([saleId])
+  @@map("sale_items")
+}
+
+// ============================================
+// Expenses
+// ============================================
+
+model Expense {
+  id            String    @id @default(cuid())
+  brandId       String
+  branchId      String
+  userId        String
+  categoryId    String
+  amount        Decimal   @db.Decimal(10, 2)
+  expenseDate   DateTime  @db.Date
+  description   String?
+  notes         String?
+  attachmentUrl String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  brand         Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  branch        Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user          User             @relation(fields: [userId], references: [id])
+  category      ExpenseCategory  @relation(fields: [categoryId], references: [id])
+
+  @@index([brandId])
+  @@index([branchId])
+  @@index([expenseDate])
+  @@index([categoryId])
+  @@map("expenses")
+}
+
+model ExpenseCategory {
+  id            String    @id @default(cuid())
+  nameAr        String
+  nameEn        String
+  code          String    @unique
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  expenses      Expense[]
+
+  @@map("expense_categories")
+}
+
+// ============================================
+// Purchases
+// ============================================
+
+model Purchase {
+  id            String    @id @default(cuid())
+  brandId       String
+  branchId      String
+  userId        String
+  supplierId    String?
+  invoiceNo     String?
+  purchaseDate  DateTime  @db.Date
+  totalAmount   Decimal   @db.Decimal(10, 2)
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  brand         Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  branch        Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id])
+  supplier      Supplier? @relation(fields: [supplierId], references: [id])
+  items         PurchaseItem[]
+
+  @@index([brandId])
+  @@index([branchId])
+  @@index([purchaseDate])
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id              String    @id @default(cuid())
+  purchaseId      String
+  inventoryItemId String
+  quantity        Decimal   @db.Decimal(10, 3)
+  unitCost        Decimal   @db.Decimal(10, 2)
+  total           Decimal   @db.Decimal(10, 2)
+
+  // Relations
+  purchase        Purchase      @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+
+  @@index([purchaseId])
+  @@map("purchase_items")
+}
+
+model Supplier {
+  id            String    @id @default(cuid())
+  nameAr        String
+  nameEn        String
+  contactPerson String?
+  phone         String?
+  email         String?
+  address       String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  purchases     Purchase[]
+
+  @@map("suppliers")
+}
+
+// ============================================
+// Daily Closing
+// ============================================
+
+model DailyClosing {
+  id            String    @id @default(cuid())
+  branchId      String
+  userId        String
+  closingDate   DateTime  @db.Date
+  
+  openingCash   Decimal   @db.Decimal(10, 2)
+  expectedCash  Decimal   @db.Decimal(10, 2)
+  countedCash   Decimal   @db.Decimal(10, 2)
+  variance      Decimal   @db.Decimal(10, 2)
+  
+  cardTotal     Decimal   @default(0) @db.Decimal(10, 2)
+  deliveryTotal Decimal   @default(0) @db.Decimal(10, 2)
+  bankTotal     Decimal   @default(0) @db.Decimal(10, 2)
+  
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  branch        Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id])
+
+  @@unique([branchId, closingDate])
+  @@index([branchId])
+  @@index([closingDate])
+  @@map("daily_closings")
+}
+
+// ============================================
+// Audit & Logging
+// ============================================
+
+model AuditLog {
+  id            String    @id @default(cuid())
+  userId        String
+  action        String    // CREATE, UPDATE, DELETE
+  entity        String    // Sale, Expense, Purchase, etc.
+  entityId      String
+  changes       String?   @db.Text // JSON string
+  ipAddress     String?
+  createdAt     DateTime  @default(now())
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entity])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
